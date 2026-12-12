@@ -22,7 +22,7 @@ async function withCounts(docs: FirebaseFirestore.DocumentSnapshot[]): Promise<C
     return {
       id: s.id, name: d.name, description: d.description, level: d.level, ageFrom: d.ageFrom, ageTo: d.ageTo,
       durationWeeks: d.durationWeeks, lessonsPerWeek: d.lessonsPerWeek, monthlyFee: d.monthlyFee, color: d.color ?? '#5b4bdb',
-      status: d.status ?? 'active', groupCount: mine.length,
+      status: d.status ?? 'active', contractTemplate: d.contractTemplate === 'student' ? 'student' as const : 'parent' as const, groupCount: mine.length,
       studentCount: new Set(mine.flatMap((g) => (g.studentIds as string[]) ?? [])).size, createdAt: toIso(d.createdAt),
     };
   }).sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name) : a.status === 'active' ? -1 : 1));

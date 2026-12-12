@@ -109,6 +109,14 @@ Navigation per role is in `frontend/src/layouts/AppLayout.tsx` (`menuFor`). That
 - **No composite indexes needed.** Queries use a single filter and sort in memory, so nothing has to be deployed to Firestore indexes.
 - **Uploads** (report photos/videos, material files) go through the API (`POST /api/v1/uploads`), max 50 MB, images/MP4/WEBM/MOV/PDF only, and are read back through short-lived signed links. Admins and teachers can upload.
 - **Payments** are tracked by hand. There is no card gateway: "Generate month" creates one bill per student from their courses' monthly fees, and the admin marks bills paid (cash/card/transfer).
+- **Contracts** (Contracts page; the 📄 button on a payment row opens it for that student).
+  - **Admin sends.** The admin picks the student and course, then sets the price, duration, programmes and format. The course's *Contract template* decides which contract is used: `parent` (parent–child) or `student` (adult student).
+  - **Family fills in and signs.** The family downloads the school's own PDF (`backend/assets/contracts/`). The admin's terms are printed onto it and cannot be edited. Names, ID card, address and phone are fillable fields. The family signs, uploads the PDF or photos of the pages, and sends it.
+  - **Or signs on the site (default).** The family types the blanks and draws a signature with a finger or the mouse (`POST /contracts/:id/sign`). The server writes the values onto the PDF and flattens it. It adds the signature image and a stamp (name, Baku time, email), then stores `muqavile-BM-XXXXXX-imzali.pdf` as the only file and sends the contract. Name, time, IP and user agent are kept in `signedOnline`. This is a simple electronic signature, not ASAN İmza.
+  - **Panel locked.** Until they send it, the family's panel shows only the contract.
+  - **Admin reviews.** The admin approves the contract or sends it back with a reason, which locks the panel again.
+  - **If the school changes a template,** replace the PDF and re-measure the coordinates in `src/modules/contracts/contract-pdf.ts`.
+  - **Font.** Azerbaijani letters use the bundled DejaVu Serif font (`assets/fonts`, free licence). Each generated PDF is about 1.7 MB because the whole font is embedded, so the letters a family types also display.
 - **Notifications** are in-app only (the one email the app sends itself is the account-approval email). The bell refreshes every minute. System notifications are stored as an event code, so each person reads them in their own language.
 - **Languages:** Azerbaijani, English, Russian, Turkish (`frontend/src/i18n/locales`).
 - **Emulators:** set `VITE_USE_EMULATORS=true`, uncomment the emulator hosts in `backend/.env`, and run `npm run emulators` in `backend/` (needs `npm i -g firebase-tools`; `firebase.json`, `.firebaserc` and the rules files live in `backend/`). In that mode, password reset links appear in the emulator log instead of being emailed.

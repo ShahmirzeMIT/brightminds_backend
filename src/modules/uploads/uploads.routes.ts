@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { UPLOAD_MAX_BYTES, UPLOAD_TYPES, type UploadResult } from '@brightminds/shared';
-import { bucket, newUploadPath } from '../../config/storage';
+import { newUploadPath, streamToStorage } from '../../config/storage';
 import { authenticate } from '../../middleware/authenticate';
 import { requirePermission } from '../../middleware/authorize';
 import { validate } from '../../middleware/validate';
@@ -18,25 +18,9 @@ uploadsRoutes.post('/', requirePermission('upload:create'), validate(z.object({ 
   asyncHandler(async (req, res) => {
     const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
     if (!(UPLOAD_TYPES as readonly string[]).includes(type)) throw new ApiError(415, 'UNSUPPORTED_TYPE', 'Only photos (JPG, PNG, WEBP, GIF), videos (MP4, WEBM, MOV) and PDF files');
-    const declared = Number(req.headers['content-length'] ?? 0);
-    if (declared > UPLOAD_MAX_BYTES) throw new ApiError(413, 'FILE_TOO_LARGE', 'The file is larger than 50 MB');
-
     const name: string = req.validatedQuery.name;
     const path = newUploadPath(req.user!.id, name);
-    const file = bucket().file(path);
-    let size = 0;
-    await new Promise<void>((resolve, reject) => {
-      const out = file.createWriteStream({ resumable: false, contentType: type, metadata: { metadata: { uploadedBy: req.user!.id } } });
-      req.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > UPLOAD_MAX_BYTES) { req.unpipe(out); out.destroy(); reject(new ApiError(413, 'FILE_TOO_LARGE', 'The file is larger than 50 MB')); }
-      });
-      req.on('aborted', () => reject(new ApiError(400, 'UPLOAD_ABORTED', 'Upload interrupted')));
-      out.on('error', reject).on('finish', resolve);
-      req.pipe(out);
-    }).catch(async (e) => { await file.delete({ ignoreNotFound: true }).catch(() => undefined); throw e; });
-    if (!size) { await file.delete({ ignoreNotFound: true }); throw ApiError.badRequest('Empty file'); }
-
+    const size = await streamToStorage(req, path, type, UPLOAD_MAX_BYTES, req.user!.id);
     const result: UploadResult = { path, name, contentType: type, size };
     ok(res, result, 'Uploaded', 201);
   }));

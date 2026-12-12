@@ -334,6 +334,8 @@ export const createCourseSchema = z.object({
   monthlyFee: z.preprocess((v) => (v === null || v === '' ? undefined : v), z.number().min(0).max(100_000).optional()),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#5b4bdb'),
   status: z.enum(['active', 'archived']).default('active'),
+  /** Which enrolment contract a family signs for this course (see Contracts). */
+  contractTemplate: z.enum(['parent', 'student']).default('parent'),
 }).refine((c) => c.ageFrom === undefined || c.ageTo === undefined || c.ageFrom <= c.ageTo, { path: ['ageTo'], message: 'ageTo must be ≥ ageFrom' });
 export const updateCourseSchema = createCourseSchema.innerType().partial();
 export type CreateCourseInput = z.input<typeof createCourseSchema>;
@@ -426,10 +428,74 @@ export interface Payment {
 }
 export interface PaymentTotals { month: string; count: number; paidCount: number; expected: number; paid: number; due: number }
 
+/* ---------- Contracts (enrolment agreement: the admin sends it, the family fills it in, signs and uploads it back) ---------- */
+/** parent = agreement with a child's parent; student = agreement with the (adult) student themself. Chosen by the course. */
+export const CONTRACT_TEMPLATES = ['parent', 'student'] as const;
+export type ContractTemplate = (typeof CONTRACT_TEMPLATES)[number];
+/** The programme lines printed on each template, in print order; the admin ticks the ones that apply. */
+export const CONTRACT_PROGRAMS = {
+  parent: ['earlyDev', 'preschool', 'zeka', 'mental', 'reading', 'handwriting'],
+  student: ['mental', 'reading', 'handwriting', 'school', 'funMath', 'logic', 'accounting', 'graphicDesign'],
+} as const satisfies Record<ContractTemplate, readonly string[]>;
+export type ContractProgram = (typeof CONTRACT_PROGRAMS)[ContractTemplate][number];
+export const CONTRACT_FORMATS = ['inPerson', 'online', 'hybrid'] as const;
+export type ContractFormat = (typeof CONTRACT_FORMATS)[number];
+/** Group language (parent template only: "Azərbaycan, ingilis və ya rus"). */
+export const CONTRACT_LANGUAGES = ['az', 'en', 'ru'] as const;
+export type ContractLanguage = (typeof CONTRACT_LANGUAGES)[number];
+/** sent → the family must sign; submitted → waiting for the admin; rejected → the family must send it again. */
+export type ContractStatus = 'sent' | 'submitted' | 'approved' | 'rejected';
+/** While a contract is in one of these states, the family's panel is locked until they send it. */
+export const CONTRACT_PENDING: readonly ContractStatus[] = ['sent', 'rejected'];
+export const CONTRACT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const;
+export const CONTRACT_FILE_MAX_BYTES = 15 * 1024 * 1024;
+export const CONTRACT_MAX_FILES = 6;
+export const createContractSchema = z.object({
+  studentId: id,
+  courseId: id,
+  price: z.number().min(0).max(100_000),
+  durationMonths: z.number().int().min(1).max(36),
+  programs: z.array(z.string().max(40)).min(1).max(8).transform((a) => [...new Set(a)]),
+  format: z.enum(CONTRACT_FORMATS),
+  groupLanguage: z.enum(CONTRACT_LANGUAGES).default('az'),
+});
+export type CreateContractInput = z.input<typeof createContractSchema>;
+export const rejectContractSchema = z.object({ reason: z.string().trim().min(3).max(500) });
+/** What the family types when signing on the site, per template (all required). */
+export const CONTRACT_SIGN_FIELDS = {
+  parent: ['parentName', 'parentIdCard', 'childName', 'parentAddress', 'parentPhone'],
+  student: ['studentName', 'studentIdCard'],
+} as const satisfies Record<ContractTemplate, readonly string[]>;
+export type ContractSignField = (typeof CONTRACT_SIGN_FIELDS)[ContractTemplate][number];
+/** A drawn signature, cropped and exported as PNG by the browser (a few KB; the cap keeps it under the JSON body limit). */
+export const CONTRACT_SIGNATURE_MAX_CHARS = 90_000;
+export const signContractSchema = z.object({
+  fields: z.record(z.string().max(40), z.string().trim().max(150)).refine((o) => Object.keys(o).length <= 10, 'Too many fields'),
+  signature: z.string().max(CONTRACT_SIGNATURE_MAX_CHARS).regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/, 'Expected a PNG signature'),
+  agree: z.literal(true),
+});
+export type SignContractInput = z.infer<typeof signContractSchema>;
+/** Same as signing, minus the consent: renders the signed PDF for a look before sending; nothing is saved. */
+export const previewContractSchema = signContractSchema.omit({ agree: true });
+export type PreviewContractInput = z.infer<typeof previewContractSchema>;
+export const contractsQuerySchema = z.object({ studentId: id.optional() });
+export interface Contract {
+  id: string; studentId: string; studentName: string; parentId: string; parentName: string;
+  courseId: string; courseName: string; template: ContractTemplate;
+  price: number; durationMonths: number; programs: string[]; format: ContractFormat; groupLanguage: ContractLanguage;
+  /** YYYY-MM-DD: the day the admin sent it; printed as the contract date. */
+  contractDate: string;
+  status: ContractStatus; files: MediaFile[]; rejectReason?: string;
+  /** Set when the family signed on the site (rather than uploading their own copy). */
+  signedOnline?: { name: string; at: string | null };
+  submittedAt: string | null; reviewedAt: string | null; createdAt: string | null;
+}
+
 /* ---------- Notifications ---------- */
-export const NOTIFICATION_TYPES = ['lesson', 'report', 'assignment', 'payment', 'tournament', 'material', 'announcement', 'enquiry', 'access'] as const;
+export const NOTIFICATION_TYPES = ['lesson', 'report', 'assignment', 'payment', 'tournament', 'material', 'announcement', 'enquiry', 'access', 'contract'] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
-export const NOTIFICATION_EVENTS = ['lessonCreated', 'lessonCancelled', 'lessonRestored', 'reportCreated', 'assignmentCreated', 'tournamentCreated', 'materialCreated', 'paymentDue', 'paymentPaid', 'trialRequested', 'courseRequested', 'accessRequested'] as const;
+export const NOTIFICATION_EVENTS = ['lessonCreated', 'lessonCancelled', 'lessonRestored', 'reportCreated', 'assignmentCreated', 'tournamentCreated', 'materialCreated', 'paymentDue', 'paymentPaid', 'trialRequested', 'courseRequested', 'accessRequested',
+  'contractSent', 'contractSubmitted', 'contractApproved', 'contractRejected'] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 /**
  * System notifications carry `event` + `params` so each reader sees them in their own language;

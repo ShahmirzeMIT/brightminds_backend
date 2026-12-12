@@ -18,6 +18,7 @@ import { tournamentsRoutes } from '../modules/tournaments/tournaments.routes';
 import { uploadsRoutes } from '../modules/uploads/uploads.routes';
 import { enquiriesRoutes } from '../modules/enquiries/enquiries.routes';
 import { accessRoutes } from '../modules/access/access.routes';
+import { contractsRoutes } from '../modules/contracts/contracts.routes';
 
 export const apiRouter = Router();
 apiRouter.get('/health', (_req, res) => res.json({ success: true, data: { status: 'ok' } }));
@@ -35,6 +36,7 @@ apiRouter.use('/lessons', lessonsRoutes);
 apiRouter.use('/tournaments', tournamentsRoutes);
 apiRouter.use('/materials', materialsRoutes);
 apiRouter.use('/payments', paymentsRoutes);
+apiRouter.use('/contracts', contractsRoutes); // enrolment contracts: admin sends, family signs and uploads back
 apiRouter.use('/notifications', notificationsRoutes);
 apiRouter.use('/dashboard', dashboardRoutes);
 apiRouter.use('/uploads', uploadsRoutes);
